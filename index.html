@@ -30,6 +30,7 @@
   .reading-line { display:block; white-space:normal; overflow-wrap:anywhere; }
   .rtl { text-align:right; }
   .ltr { text-align:left; }
+  .full { text-align:justify; text-align-last:justify; }
   .status { color:var(--muted); font-size:.86rem; margin-top:8px; }
   @media(max-width:780px) { .layout { grid-template-columns:1fr; } textarea { min-height:260px; } #preview { min-height:300px; padding:20px; } }
   @media print {
@@ -164,10 +165,13 @@ function renderLines(target, paragraphs, maxWidth, size) {
   target.replaceChildren(...paragraphs.map(paragraph => {
     const p = document.createElement('div');
     p.className = 'para';
-    wrapWords(paragraph, maxWidth, font).forEach((words, index) => {
+    wrapWords(paragraph, maxWidth, font).forEach((words, index, lines) => {
       const line = document.createElement('div');
       const rtl = index % 2 === 1;
-      line.className = 'reading-line ' + (rtl ? 'rtl' : 'ltr');
+      // Full lines reach both edges, so each line starts directly below the end
+      // of the one before. A paragraph's last line keeps its natural length.
+      const full = index < lines.length - 1 && words.length > 1;
+      line.className = 'reading-line ' + (rtl ? 'rtl' : 'ltr') + (full ? ' full' : '');
       line.textContent = (rtl ? [...words].reverse().map(rtlToken) : words).join(' ');
       p.appendChild(line);
       count++;
