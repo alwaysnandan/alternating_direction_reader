@@ -25,6 +25,7 @@
   .preview-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
   .preview-head h2 { font-size:1.1rem; margin:0; }
   #preview { background:white; border:1px solid var(--line); border-radius:8px; padding:28px 32px; min-height:420px; font-family:Georgia,"Times New Roman",serif; font-size:18px; line-height:1.48; overflow-wrap:anywhere; }
+  #printout { display:none; font-family:Georgia,"Times New Roman",serif; font-size:16px; line-height:1.48; overflow-wrap:anywhere; }
   .para { margin:0 0 1em; }
   .reading-line { display:block; white-space:normal; overflow-wrap:anywhere; }
   .rtl { text-align:right; }
@@ -34,10 +35,8 @@
   @media print {
     body { background:white; }
     main { max-width:none; margin:0; padding:0; }
-    h1,.intro,.layout > .panel:first-child,.preview-head,.status { display:none !important; }
-    .layout { display:block; }
-    .panel { border:0; box-shadow:none; padding:0; }
-    #preview { border:0; border-radius:0; padding:0; min-height:0; font-size:12pt !important; }
+    h1,.intro,.layout { display:none !important; }
+    #printout { display:block; margin:0 auto; }
     .para { margin-bottom:1em; break-inside:avoid; }
     @page { size:A4; margin:18mm; }
   }
@@ -85,11 +84,20 @@
       <p class="status" id="status">Ready.</p>
     </section>
   </div>
+  <div id="printout"></div>
 </main>
 <script>
 const source = document.getElementById('source');
 const preview = document.getElementById('preview');
+const printout = document.getElementById('printout');
 const statusEl = document.getElementById('status');
+
+// Printed text block: A4 (210mm) less the 18mm @page margins on each side, at
+// 96 CSS px per inch. The text is 16px (12pt) to match the #printout style.
+const PRINT_WIDTH = (210 - 2 * 18) * 96 / 25.4;
+const PRINT_FONT_SIZE = 16;
+// Wrap slightly early, since printers space letters a little differently.
+const PRINT_WRAP_RATIO = 0.99;
 let outputText = '';
 
 function splitParagraphs(text) {
@@ -148,10 +156,32 @@ function wrapWords(text, maxWidth, font) {
   return lines;
 }
 
+// Fills target with alternating lines wrapped to maxWidth; returns the line count.
+function renderLines(target, paragraphs, maxWidth, size) {
+  const style = getComputedStyle(target);
+  const font = `${style.fontStyle} ${style.fontVariant} ${style.fontWeight} ${size}px ${style.fontFamily}`;
+  let count = 0;
+  target.replaceChildren(...paragraphs.map(paragraph => {
+    const p = document.createElement('div');
+    p.className = 'para';
+    wrapWords(paragraph, maxWidth, font).forEach((words, index) => {
+      const line = document.createElement('div');
+      const rtl = index % 2 === 1;
+      line.className = 'reading-line ' + (rtl ? 'rtl' : 'ltr');
+      line.textContent = (rtl ? [...words].reverse().map(rtlToken) : words).join(' ');
+      p.appendChild(line);
+      count++;
+    });
+    return p;
+  }));
+  return count;
+}
+
 function generate() {
   const text = source.value.trim();
   if (!text) {
     preview.textContent = 'Paste some text on the left, then select Generate Version 2.';
+    printout.replaceChildren();
     outputText = '';
     statusEl.textContent = 'No input text.';
     return;
@@ -165,31 +195,16 @@ function generate() {
 
   const paragraphs = splitParagraphs(text);
   const style = getComputedStyle(preview);
-  const font = `${style.fontStyle} ${style.fontVariant} ${style.fontWeight} ${size}px ${style.fontFamily}`;
   const maxWidth = Math.max(120, preview.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+  const lineCount = renderLines(preview, paragraphs, maxWidth, size);
 
-  preview.replaceChildren();
-  const allLines = [];
-  paragraphs.forEach((paragraph) => {
-    const lines = wrapWords(paragraph, maxWidth, font);
-    const p = document.createElement('div');
-    p.className = 'para';
-    lines.forEach((words, index) => {
-      const line = document.createElement('div');
-      const rtl = index % 2 === 1;
-      line.className = 'reading-line ' + (rtl ? 'rtl' : 'ltr');
-      const renderedWords = rtl ? [...words].reverse().map(rtlToken) : words;
-      line.textContent = renderedWords.join(' ');
-      p.appendChild(line);
-      allLines.push(renderedWords.join(' '));
-    });
-    preview.appendChild(p);
-  });
-  outputText = paragraphs.map((paragraph, pIndex) => {
-    const p = preview.children[pIndex];
-    return [...p.children].map(el => el.textContent).join('\n');
-  }).join('\n\n');
-  statusEl.textContent = `${paragraphs.length} paragraph(s), ${allLines.length} line(s) generated.`;
+  // Printing uses its own copy, wrapped to the page rather than the screen.
+  const printWidth = PRINT_WIDTH * widthPct / 100;
+  printout.style.width = printWidth + 'px';
+  renderLines(printout, paragraphs, printWidth * PRINT_WRAP_RATIO, PRINT_FONT_SIZE);
+
+  outputText = [...preview.children].map(p => [...p.children].map(el => el.textContent).join('\n')).join('\n\n');
+  statusEl.textContent = `${paragraphs.length} paragraph(s), ${lineCount} line(s) generated.`;
 }
 
 document.getElementById('generate').addEventListener('click', generate);
@@ -211,7 +226,7 @@ document.getElementById('download').addEventListener('click', () => {
   URL.revokeObjectURL(url);
 });
 document.getElementById('clear').addEventListener('click', () => {
-  source.value = ''; preview.textContent = 'Your converted text will appear here.'; outputText = ''; statusEl.textContent = 'Cleared.';
+  source.value = ''; preview.textContent = 'Your converted text will appear here.'; printout.replaceChildren(); outputText = ''; statusEl.textContent = 'Cleared.';
 });
 document.getElementById('example').addEventListener('click', () => {
   source.value = 'The quick brown fox jumps over the lazy dog near the river. The sun was setting behind the mountains.\n\nHe knew the signal was not from a passing ship. It appeared again.';
